@@ -15,6 +15,11 @@ const {
   psQuote,
   buildPowerShellLaunchCommand,
   buildShortcutInfoCommand,
+  readPackageJson,
+  isLaunchableProject,
+  findBundledElectron,
+  resolveFolderTarget,
+  findElectronProjectRoot,
 } = require('../lib/utils');
 
 // ---- parseArgs ----
@@ -139,5 +144,150 @@ console.log('buildPowerShellLaunchCommand OK');
   assert.ok(tricky.includes("CreateShortcut('C:\\Game''s\\G.lnk')"), 'lnk cmd: escapes single quote');
 }
 console.log('buildShortcutInfoCommand OK');
+
+// ---- framework exes are never "the game" ----
+assert.strictEqual(isLikelyGameExe('electron.exe'), false, 'electron.exe is a runtime, not recommended');
+assert.strictEqual(isLikelyGameExe('node.exe'), false, 'node.exe is a runtime, not recommended');
+assert.strictEqual(isLikelyGameExe('JavaW.exe'), false, 'javaw.exe is a runtime, not recommended');
+assert.strictEqual(isLikelyGameExe('MyGame.exe'), true, 'regular game still recommended');
+console.log('framework exe filter OK');
+
+// ---- npm / Electron project helpers ----
+const root2 = fs.mkdtempSync(path.join(os.tmpdir(), 'gamehub-proj-'));
+
+// void-launcher-like Electron project: package.json (main + start) + local electron
+const VL = path.join(root2, 'void-launcher');
+fs.mkdirSync(path.join(VL, 'node_modules', 'electron', 'dist'), { recursive: true });
+fs.writeFileSync(path.join(VL, 'package.json'), JSON.stringify({
+  name: 'void-launcher',
+  productName: 'Void Launcher',
+  main: 'src/main/index.js',
+  scripts: { start: 'electron .', dev: 'vite' },
+}));
+const VL_ELECTRON = path.join(VL, 'node_modules', 'electron', 'dist', 'electron.exe');
+fs.writeFileSync(VL_ELECTRON, 'runtime');
+// a decoy exe deep inside node_modules (must be skipped by the scanner)
+fs.mkdirSync(path.join(VL, 'node_modules', 'esbuild', 'bin'), { recursive: true });
+fs.writeFileSync(path.join(VL, 'node_modules', 'esbuild', 'bin', 'esbuild.exe'), 'tool');
+
+// plain game folder with one obvious exe
+const FOLDER_GAME = path.join(root2, 'NeonDrift');
+fs.mkdirSync(FOLDER_GAME);
+fs.writeFileSync(path.join(FOLDER_GAME, 'NeonDrift.exe'), 'game');
+
+// folder with an exe named differently - ambiguous (two exes)
+const AMBIG = path.join(root2, 'Ambiguous');
+fs.mkdirSync(AMBIG);
+fs.writeFileSync(path.join(AMBIG, 'a.exe'), 'a');
+fs.writeFileSync(path.join(AMBIG, 'b.exe'), 'b');
+
+// folder with nothing inside
+const EMPTY = path.join(root2, 'Empty');
+fs.mkdirSync(EMPTY);
+
+// npm-only project (no local electron, has start script)
+const NPM_PROJ = path.join(root2, 'plain-npm');
+fs.mkdirSync(NPM_PROJ);
+fs.writeFileSync(path.join(NPM_PROJ, 'package.json'), JSON.stringify({
+  name: 'plain-npm',
+  scripts: { start: 'node server.js' },
+}));
+
+// readPackageJson / isLaunchableProject
+const vlPkg = readPackageJson(VL);
+assert.ok(vlPkg && vlPkg.name === 'void-launcher', 'readPackageJson: parses the project');
+assert.strictEqual(readPackageJson(EMPTY), null, 'readPackageJson: missing file is null');
+assert.strictEqual(isLaunchableProject(vlPkg), true, 'isLaunchableProject: main + start');
+assert.strictEqual(isLaunchableProject({ name: 'x' }), false, 'isLaunchableProject: nothing to run');
+assert.strictEqual(isLaunchableProject(null), false, 'isLaunchableProject: null');
+assert.strictEqual(isLaunchableProject({ scripts: { start: 'x' } }), true, 'isLaunchableProject: start script');
+console.log('readPackageJson / isLaunchableProject OK');
+
+// findBundledElectron
+assert.strictEqual(findBundledElectron(VL), VL_ELECTRON, 'findBundledElectron: finds electron.exe');
+assert.strictEqual(findBundledElectron(NPM_PROJ), null, 'findBundledElectron: none installed');
+
+// resolveFolderTarget - the void-launcher scenario
+{
+  const r = resolveFolderTarget(VL);
+  assert.ok(r, 'resolveFolderTarget: electron project resolves');
+  assert.strictEqual(r.kind, 'electron-project', 'resolveFolderTarget: kind electron-project');
+  assert.strictEqual(r.projectRoot, VL, 'resolveFolderTarget: project root');
+  assert.strictEqual(r.electronExe, VL_ELECTRON, 'resolveFolderTarget: bundled electron exe');
+
+  const npmR = resolveFolderTarget(NPM_PROJ);
+  assert.ok(npmR, 'resolveFolderTarget: npm project resolves');
+  assert.strictEqual(npmR.kind, 'npm-start', 'resolveFolderTarget: kind npm-start');
+
+  const exeR = resolveFolderTarget(FOLDER_GAME);
+  assert.ok(exeR, 'resolveFolderTarget: folder with game exe resolves');
+  assert.strictEqual(exeR.kind, 'exe', 'resolveFolderTarget: kind exe');
+  assert.strictEqual(exeR.exePath, path.join(FOLDER_GAME, 'NeonDrift.exe'), 'resolveFolderTarget: exe path');
+
+  // folder whose exe is named exactly like it wins over other exes
+  const MIXED = path.join(root2, 'CoolGame');
+  fs.mkdirSync(MIXED);
+  fs.writeFileSync(path.join(MIXED, 'CoolGame.exe'), 'main');
+  fs.writeFileSync(path.join(MIXED, 'helper.exe'), 'helper');
+  const mixR = resolveFolderTarget(MIXED);
+  assert.strictEqual(mixR.exePath, path.join(MIXED, 'CoolGame.exe'), 'resolveFolderTarget: prefers folder-named exe');
+
+  assert.strictEqual(resolveFolderTarget(AMBIG), null, 'resolveFolderTarget: ambiguous folder is null');
+  assert.strictEqual(resolveFolderTarget(EMPTY), null, 'resolveFolderTarget: empty folder is null');
+  assert.strictEqual(resolveFolderTarget(path.join(VL, 'nope')), null, 'resolveFolderTarget: missing dir is null');
+  assert.strictEqual(resolveFolderTarget(VL_ELECTRON), null, 'resolveFolderTarget: a file is not a folder');
+}
+console.log('resolveFolderTarget OK');
+
+// findElectronProjectRoot - electron.exe picked out of node_modules
+{
+  const r = findElectronProjectRoot(VL_ELECTRON);
+  assert.strictEqual(r, VL, 'findElectronProjectRoot: finds the project above node_modules');
+
+  // electron.exe elsewhere, no project around -> null
+  const LONE = path.join(root2, 'lone');
+  fs.mkdirSync(LONE);
+  fs.writeFileSync(path.join(LONE, 'electron.exe'), 'x');
+  assert.strictEqual(findElectronProjectRoot(path.join(LONE, 'electron.exe')), null, 'findElectronProjectRoot: lone electron -> null');
+
+  // project that sits directly around the binary (no node_modules)
+  const AROUND = path.join(root2, 'wrapped');
+  fs.mkdirSync(AROUND);
+  fs.writeFileSync(path.join(AROUND, 'package.json'), JSON.stringify({ name: 'w', main: 'index.js' }));
+  fs.mkdirSync(path.join(AROUND, 'bin'));
+  fs.writeFileSync(path.join(AROUND, 'bin', 'electron.exe'), 'x');
+  assert.strictEqual(findElectronProjectRoot(path.join(AROUND, 'bin', 'electron.exe')), AROUND, 'findElectronProjectRoot: walks up to package.json');
+}
+console.log('findElectronProjectRoot OK');
+
+// walkDirForExe: node_modules skipped, projects reported
+{
+  const res = walkDirForExe(root2);
+  const names = res.map((r) => r.name);
+  // the electron.exe + esbuild.exe inside node_modules must NOT show up
+  assert.ok(!res.some((r) => r.path.indexOf('node_modules') !== -1), 'walker: nothing from node_modules');
+  assert.ok(!names.includes('esbuild.exe'), 'walker: esbuild.exe skipped');
+  // a lone electron.exe outside node_modules is listed but NOT recommended
+  const loneElectron = res.find((r) => r.name === 'electron.exe');
+  assert.ok(loneElectron && loneElectron.recommended === false, 'walker: lone electron.exe listed but not recommended');
+  // NeonDrift.exe (plain game) found
+  assert.ok(res.some((r) => r.name === 'NeonDrift.exe'), 'walker: plain game found');
+  // void-launcher reported as a project entry
+  const proj = res.find((r) => r.isProject && r.path === VL);
+  assert.ok(proj, 'walker: void-launcher project entry present');
+  // plain-npm is a project too (it has a start script)
+  const proj2 = res.find((r) => r.isProject && r.path === NPM_PROJ);
+  assert.ok(proj2, 'walker: plain npm project entry present');
+  // scanning the project folder itself returns the project, not its node_modules
+  const resVL = walkDirForExe(VL);
+  assert.strictEqual(resVL.length, 1, 'walker: project root scan returns exactly the project');
+  assert.ok(resVL[0].isProject, 'walker: project root scan entry is a project');
+  // helper.exe in the ambiguous folder is found and considered a game exe
+  const resAmb = walkDirForExe(AMBIG);
+  assert.strictEqual(resAmb.length, 2, 'walker: ambiguous folder exes still listed');
+}
+console.log('walkDirForExe (projects + node_modules skip) OK');
+
+fs.rmSync(root2, { recursive: true, force: true });
 
 console.log('=== ALL UTILS TESTS PASSED ===');

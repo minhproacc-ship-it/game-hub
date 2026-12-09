@@ -117,6 +117,7 @@ function createMockHub() {
     },
     getRunningIds: async () => [...running],
     pickExe: async () => prompt('Path to the game executable (demo mode)') || null,
+    pickFolder: async () => prompt('Game folder or npm/Electron project folder (demo mode)') || null,
     pickCover: async () => {
       const v = prompt('Cover image path or URL (demo mode)') || '';
       return v ? { path: v, url: v } : null;
@@ -128,15 +129,16 @@ function createMockHub() {
         { path: 'D:\\Games\\Ironfall\\Ironfall.exe', name: 'Ironfall.exe', size: 154204928, recommended: true },
         { path: 'D:\\Games\\Ironfall\\Redist\\DXSETUP.exe', name: 'DXSETUP.exe', size: 1047552, recommended: false },
         { path: 'D:\\Games\\Lumen\\Lumen.exe', name: 'Lumen.exe', size: 89129984, recommended: true },
+        { path: 'D:\\Games\\void-launcher', name: 'void-launcher', size: 0, recommended: true, isProject: true },
       ],
     }),
     batchAdd: async (paths) => {
       paths.forEach((p) => {
         const name = p.split(/[\\/]/).pop().replace(/\.[^.]+$/, '');
-        games.push({ ...base, id: 'mock-' + Math.random().toString(36).slice(2, 8), name, exePath: p, addedAt: new Date().toISOString() });
+        games.push({ ...base, id: 'mock-' + Math.random().toString(36).slice(2, 8), name, exePath: p, workingDir: name.indexOf('.') === -1 ? p : '', addedAt: new Date().toISOString() });
       });
       emit();
-      return { ok: true, added: paths.length };
+      return { ok: true, added: paths.length, skipped: 0 };
     },
     showInExplorer: async () => {},
     onGamesUpdated: (cb) => updatedCbs.push(cb),
@@ -356,6 +358,10 @@ async function launchGame(id, opts) {
     }
     if (res.tracked === false) {
       toast('Launched ' + g.name + ' (no playtime tracking for this file type).', 'info');
+    } else if (res.via === 'electron-project') {
+      toast('Launching ' + g.name + ' with its bundled Electron...', 'success');
+    } else if (res.via === 'npm-start') {
+      toast('Launching ' + g.name + ' via "npm start"...', 'success');
     } else if (admin || res.admin) {
       toast('Launching ' + g.name + ' as administrator... (confirm the Windows prompt)', 'success');
     } else {
@@ -452,7 +458,7 @@ async function startScan() {
     const res = await hub.scanFolder();
     if (!res) return; // user canceled the folder dialog
     if (!res.exes.length) {
-      toast('No .exe files found in that folder.', 'error');
+      toast('No .exe files or npm projects found in that folder.', 'error');
       return;
     }
     const maxShow = 400;
@@ -461,16 +467,17 @@ async function startScan() {
     $('#scanList').innerHTML =
       list
         .map((x) => {
-          const mb = x.size ? (x.size / 1048576).toFixed(0) + ' MB' : '';
+          const isProject = !!x.isProject;
+          const mb = !isProject && x.size ? (x.size / 1048576).toFixed(0) + ' MB' : '';
           return (
             '<label class="scan-item">' +
               '<input type="checkbox" data-path="' + escapeHtml(x.path) + '"' + (x.recommended ? ' checked' : '') + '>' +
-              '<span class="exe-ico">EXE</span>' +
+              '<span class="exe-ico' + (isProject ? ' npm' : '') + '">' + (isProject ? 'NPM' : 'EXE') + '</span>' +
               '<span class="scan-text">' +
                 '<span class="fname">' + escapeHtml(x.name) + '</span>' +
                 '<span class="fpath">' + escapeHtml(x.path) + '</span>' +
               '</span>' +
-              '<span class="size">' + mb + '</span>' +
+              '<span class="size">' + (isProject ? 'project' : mb) + '</span>' +
             '</label>'
           );
         })
@@ -638,6 +645,20 @@ $('#exeBrowseBtn').addEventListener('click', async () => {
   }
 });
 
+$('#exeFolderBtn').addEventListener('click', async () => {
+  try {
+    const p = await hub.pickFolder();
+    if (p) {
+      $('#fExe').value = p;
+      if (!$('#fName').value.trim()) {
+        $('#fName').value = p.split(/[\\/]/).filter(Boolean).pop() || 'Game';
+      }
+    }
+  } catch (err) {
+    toast(err.message, 'error');
+  }
+});
+
 $('#coverBrowseBtn').addEventListener('click', async () => {
   try {
     const res = await hub.pickCover();
@@ -684,6 +705,7 @@ $('#gameForm').addEventListener('submit', async (ev) => {
     closeGameForm();
     toast('Saved "' + name + '".', 'success');
     if (res.warning) toast(res.warning, 'error');
+    if (res.note) toast(res.note);
   } catch (err) {
     showError(err.message);
   }
@@ -701,6 +723,9 @@ $('#scanAddBtn').addEventListener('click', async () => {
     const res = await hub.batchAdd(paths);
     closeScan();
     toast('Added ' + ((res && res.added) || paths.length) + ' games.', 'success');
+    if (res && res.skipped > 0) {
+      toast('Skipped ' + res.skipped + ' folder' + (res.skipped === 1 ? '' : 's') + ' with no .exe or npm project inside.', 'error');
+    }
   } catch (err) {
     toast(err.message, 'error');
   }
