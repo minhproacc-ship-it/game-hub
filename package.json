@@ -1,0 +1,21 @@
+{
+  "name": "game-hub",
+  "productName": "Game Hub",
+  "version": "1.0.0",
+  "description": "Neon game hub - add your game .exe files, launch and manage them from one place",
+  "main": "main.js",
+  "scripts": {
+    "start": "electron ."
+  },
+  "keywords": [
+    "game-launcher",
+    "game-hub",
+    "electron",
+    "library"
+  ],
+  "author": "minhproacc-ship-it",
+  "license": "MIT",
+  "devDependencies": {
+    "electron": "^33.2.0"
+  }
+}
