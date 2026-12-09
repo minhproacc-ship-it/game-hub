@@ -1,0 +1,69 @@
+# GAME HUB
+
+Ứng dụng quản lý và khởi động game trên Windows: thêm file `.exe` vào hub một lần, sau đó chạy game, tìm kiếm, lọc theo danh mục và xem thống kê chơi — tất cả trong một giao diện neon.
+
+Game Hub là app desktop dùng Electron: mở lên là một cửa sổ riêng kiểu Steam, không cần trình duyệt, dữ liệu game của bạn lưu ngay trên máy.
+
+## Tính năng
+
+- **Thêm game 3 cách**: chọn file `.exe` qua hộp thoại Browse, dán trực tiếp đường dẫn, hoặc **Scan Folder** để quét cả thư mục game (VD `D:\Games`) và thêm hàng loạt — những file cài đặt/gỡ cài đặt tự động bị bỏ tích.
+- **Khởi động game trong 1 click**: nhấn nút Play trên thẻ game, game mở lên trực tiếp; nhấn đúp vào thẻ cũng chạy được.
+- **Thống kê chơi**: số lần chơi, lần cuối chơi, tổng thời gian chơi — nhãn **Running** nhấp nháy khi game đang chạy từ hub.
+- **Ảnh bìa + thông tin**: gắn ảnh bìa (chọn file ảnh hoặc dán URL), đổi tên hiển thị, thêm mô tả, danh mục.
+- **Yêu thích**: đánh dấu sao, game yêu thích tự động ghim lên đầu danh sách.
+- **Tìm kiếm & danh mục**: ô tìm kiếm theo tên + bộ lọc danh mục ở thanh bên.
+- **Menu tùy chỉnh trên mỗi thẻ game**: Play / Edit / Show in Explorer / Remove (chỉ xóa khỏi hub, không xóa file game).
+
+## Yêu cầu
+
+- Windows 10/11
+- Node.js LTS (18 trở lên) — tải tại [https://nodejs.org](https://nodejs.org)
+
+## Cài đặt và chạy
+
+```bash
+git clone https://github.com/minhproacc-ship-it/game-hub.git
+cd game-hub
+npm install
+npm start
+```
+
+> Nếu đã tải file ZIP: giải nén, mở terminal tại thư mục vừa giải nén rồi chạy `npm install` và `npm start`.
+> Lần đầu `npm install` sẽ tải Electron (khoảng 100 MB) nên có thể mất vài phút.
+
+## Hướng dẫn nhanh
+
+1. Chạy `npm start` — cửa sổ Game Hub mở ra.
+2. Nhấn **Add Game**:
+   - **Browse...** để chọn file `.exe` của game (tên game tự động điền theo tên file),
+   - hoặc dán đường dẫn vào ô **Executable path** (VD `D:\Games\MyGame\MyGame.exe`),
+   - thêm ảnh bìa, danh mục (Action, RPG, Racing...), mô tả nếu muốn — nhấn **Save Game**.
+3. Di chuột lên thẻ game, nhấn nút Play màu neon để chơi.
+4. Game nhiều? Nhấn **Scan Folder**, chọn thư mục gốc chứa các game, tích chọn file `.exe` muốn thêm rồi nhấn **Add Selected**.
+
+Dữ liệu (danh sách game, ảnh bìa) được lưu tại `%APPDATA%\game-hub\` (file `games.json` + thư mục `covers`), không ảnh hưởng gì đến các file game gốc của bạn. Muốn sao lưu hub: copy 2 mục này là đủ.
+
+## Cấu trúc dự án
+
+```
+game-hub/
+  main.js              # Tiến trình chính: cửa sổ, chạy game, lưu dữ liệu, quét thư mục
+  preload.js           # Cầu nối an toàn giữa UI và main process (IPC + contextIsolation)
+  lib/utils.js         # Hàm dùng chung: tách tham số, quét .exe (pure Node, dễ test)
+  renderer/
+    index.html         # Bố cục UI
+    styles.css         # Chủ đề neon cyberpunk
+    renderer.js        # Logic UI: thẻ game, tìm kiếm, form, menu, toast
+  package.json
+```
+
+## Ghi chú kỹ thuật
+
+- **Bảo mật**: UI chạy trong renderer riêng biệt, không có quyền truy cập Node.js trực tiếp; mọi hành động (chạy game, chọn file, lưu dữ liệu) đi qua IPC thông qua `preload.js` với `contextIsolation` bật.
+- **Thời gian chơi** được tính bằng cách theo dõi tiến trình game được khởi động từ hub. Một số game có launcher tự thoát ngay sau khi mở game chính thì thời gian có thể lệch — đây là giới hạn kỹ thuật bình thường.
+- **Xem UI không cần Electron**: mở `renderer/index.html` bằng trình duyệt, app sẽ chạy ở chế độ demo với dữ liệu mẫu (không chạy được game thật).
+- Không có file `.exe` nào được đưa vào repo này — Game Hub chỉ lưu **đường dẫn** đến game trên máy bạn.
+
+## License
+
+MIT — xem file [LICENSE](LICENSE).
