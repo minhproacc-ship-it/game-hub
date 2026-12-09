@@ -105,6 +105,16 @@ function createMockHub() {
       emit();
       return { ok: true };
     },
+    launchGameAdmin: async (id) => {
+      const g = games.find((x) => x.id === id);
+      if (!g) return { ok: false, error: 'Game not found.' };
+      if (running.has(id)) return { ok: true, alreadyRunning: true };
+      running.add(id);
+      g.playCount = (g.playCount || 0) + 1;
+      g.lastPlayed = new Date().toISOString();
+      emit();
+      return { ok: true, admin: true };
+    },
     getRunningIds: async () => [...running],
     pickExe: async () => prompt('Path to the game executable (demo mode)') || null,
     pickCover: async () => {
@@ -160,6 +170,7 @@ const ICONS = {
   folder: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2z"/></svg>',
   pencil: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M3 17.25V21h3.75L17.81 9.94l-3.75-3.75zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75z"/></svg>',
   trash: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M6 19a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7H6zM19 4h-3.5l-1-1h-5l-1 1H5v2h14z"/></svg>',
+  shield: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 1 3 5v6c0 5.55 3.84 10.74 9 12 5.16-1.26 9-6.45 9-12V5l-9-4z"/></svg>',
 };
 
 function escapeHtml(s) {
@@ -261,6 +272,7 @@ function cardHtml(g) {
       '</div>' +
       '<div class="menu hidden">' +
         '<button data-menu="play">' + ICONS.play + 'Play</button>' +
+        '<button data-menu="admin">' + ICONS.shield + 'Run as administrator</button>' +
         '<button data-menu="edit">' + ICONS.pencil + 'Edit</button>' +
         '<button data-menu="explorer">' + ICONS.folder + 'Show in Explorer</button>' +
         '<button data-menu="remove" class="danger">' + ICONS.trash + 'Remove</button>' +
@@ -328,11 +340,12 @@ function toast(msg, type) {
 
 /* ---------------- launching / favorites ---------------- */
 
-async function launchGame(id) {
+async function launchGame(id, opts) {
+  const admin = !!(opts && opts.admin);
   const g = findGame(id);
   if (!g) return;
   try {
-    const res = await hub.launchGame(id);
+    const res = admin ? await hub.launchGameAdmin(id) : await hub.launchGame(id);
     if (!res || !res.ok) {
       toast((res && res.error) || 'Could not launch game.', 'error');
       return;
@@ -343,6 +356,8 @@ async function launchGame(id) {
     }
     if (res.tracked === false) {
       toast('Launched ' + g.name + ' (no playtime tracking for this file type).', 'info');
+    } else if (admin || res.admin) {
+      toast('Launching ' + g.name + ' as administrator... (confirm the Windows prompt)', 'success');
     } else {
       toast('Launching ' + g.name + '...', 'success');
     }
@@ -546,6 +561,7 @@ grid.addEventListener('click', (ev) => {
   if (menuBtn) {
     switch (menuBtn.dataset.menu) {
       case 'play': launchGame(id); break;
+      case 'admin': launchGame(id, { admin: true }); break;
       case 'edit': openGameForm(findGame(id)); break;
       case 'explorer': hub.showInExplorer(id); break;
       case 'remove': openConfirmRemove(id); break;
