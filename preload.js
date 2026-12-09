@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('hub', {
   launchGameAdmin: (id) => ipcRenderer.invoke('launch-game-admin', id),
   getRunningIds: () => ipcRenderer.invoke('get-running'),
   pickExe: () => ipcRenderer.invoke('pick-exe'),
+  pickFolder: () => ipcRenderer.invoke('pick-folder'),
   pickCover: () => ipcRenderer.invoke('pick-cover'),
   scanFolder: () => ipcRenderer.invoke('scan-folder'),
   batchAdd: (paths) => ipcRenderer.invoke('batch-add', paths),

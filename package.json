@@ -1,7 +1,7 @@
 {
   "name": "game-hub",
   "productName": "Game Hub",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Neon game hub - add your game .exe files, launch and manage them from one place",
   "main": "main.js",
   "scripts": {

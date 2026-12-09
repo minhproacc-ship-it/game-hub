@@ -11,6 +11,10 @@ const {
   stripQuotes,
   buildPowerShellLaunchCommand,
   buildShortcutInfoCommand,
+  resolveFolderTarget,
+  findElectronProjectRoot,
+  readPackageJson,
+  isLaunchableProject,
 } = require('./lib/utils');
 
 let mainWindow = null;
@@ -127,8 +131,10 @@ function friendlyLaunchError(err) {
   return msg;
 }
 
-/** Wire up playtime tracking + error reporting for a spawned child process. */
-function trackChild(id, game, child) {
+/** Wire up playtime tracking + error reporting for a spawned child process.
+ *  failHint replaces the generic "game died" hint when the launch recipe
+ *  knows exactly what usually goes wrong (npm projects, Electron projects). */
+function trackChild(id, game, child, failHint) {
   running.set(id, { child, startedAt: Date.now() });
 
   child.on('error', (err) => {
@@ -150,15 +156,33 @@ function trackChild(id, game, child) {
       if (code != null && code !== 0 && playedSeconds < 10 && mainWindow && !mainWindow.isDestroyed()) {
         mainWindow.webContents.send('launch-error', {
           name: game.name,
-          error:
-            'exited immediately (code ' + code +
-            '). It may need admin rights (try "Run as administrator"), missing runtime files, or was blocked by antivirus.',
+          error: failHint
+            ? game.name + ' closed at once (code ' + code + '). ' + failHint
+            : 'exited immediately (code ' + code +
+               '). It may need admin rights (try "Run as administrator"), missing runtime files, or was blocked by antivirus.',
         });
       }
     }
     saveStore();
     broadcast();
   });
+}
+
+/** Shared tail for every launch recipe: spawn, track, persist, notify the UI. */
+function spawnTracked(id, game, command, args, cwd, opts = {}) {
+  let child;
+  try {
+    // stdio:'ignore' avoids the stdout pipe buffer that can freeze some games;
+    // detached:true lets the game survive if the hub closes.
+    child = spawn(command, args, { cwd: cwd || undefined, detached: true, stdio: 'ignore', windowsHide: true });
+  } catch (err) {
+    return { ok: false, error: friendlyLaunchError(err) };
+  }
+  child.unref();
+  trackChild(id, game, child, opts.failHint);
+  saveStore();
+  broadcast();
+  return { ok: true, admin: !!opts.admin, via: opts.via || '' };
 }
 
 async function launchGameById(id, opts = {}) {
@@ -177,74 +201,138 @@ async function launchGameById(id, opts = {}) {
     return { ok: false, error: 'Executable not found: ' + exePath };
   }
 
-  const ext = path.extname(exePath).toLowerCase();
-  const cwd = workingDir && fs.existsSync(workingDir) ? workingDir : path.dirname(exePath);
+  let exe = exePath;
+  let ext = path.extname(exe).toLowerCase();
+  let cwd = workingDir && fs.existsSync(workingDir) ? workingDir : path.dirname(exe);
   const args = parseArgs(game.args || '');
+
+  const ELECTRON_FAIL_HINT =
+    'its Electron runtime could not start - run "npm install" inside the project folder and try again.';
+
+  // --- Folder entries: the game points at a directory. This is how people add
+  // npm/Electron projects (e.g. a cloned void-launcher) or game folders where
+  // they did not want to hunt for the exact .exe. Resolve it to a real target.
+  let isDir = false;
+  try {
+    isDir = fs.statSync(exe).isDirectory();
+  } catch (err) {
+    isDir = false;
+  }
+  if (isDir) {
+    const resolved = resolveFolderTarget(exe);
+    if (!resolved) {
+      return {
+        ok: false,
+        error:
+          'That folder has no .exe file and no npm/Electron project inside. ' +
+          'Use Edit and point at the program you want to start.',
+      };
+    }
+    if (resolved.kind === 'electron-project') {
+      // Launch the project with its own bundled Electron: tracked playtime.
+      game.workingDir = resolved.projectRoot;
+      game.playCount = (game.playCount || 0) + 1;
+      game.lastPlayed = new Date().toISOString();
+      return spawnTracked(id, game, resolved.electronExe, [resolved.projectRoot].concat(args), resolved.projectRoot, {
+        via: 'electron-project',
+        failHint: ELECTRON_FAIL_HINT,
+      });
+    }
+    if (resolved.kind === 'npm-start') {
+      // No local Electron runtime - let npm run the start script instead.
+      game.workingDir = resolved.projectRoot;
+      game.playCount = (game.playCount || 0) + 1;
+      game.lastPlayed = new Date().toISOString();
+      const win = process.platform === 'win32';
+      return spawnTracked(
+        id,
+        game,
+        win ? 'cmd.exe' : 'npm',
+        win ? ['/d', '/s', '/c', 'npm', 'start'] : ['start'],
+        resolved.projectRoot,
+        {
+          via: 'npm-start',
+          failHint:
+            'npm could not start it - is Node.js installed, and was "npm install" run in the project folder?',
+        }
+      );
+    }
+    // A folder with one obvious .exe: switch to that file and remember it.
+    game.exePath = resolved.exePath;
+    exe = resolved.exePath;
+    ext = '.exe';
+    cwd = workingDir && fs.existsSync(workingDir) ? workingDir : path.dirname(exe);
+  }
 
   game.playCount = (game.playCount || 0) + 1;
   game.lastPlayed = new Date().toISOString();
 
   // --- Windows shortcut: follow the .lnk to the real exe so we can track it ---
   if (process.platform === 'win32' && ext === '.lnk' && !asAdmin) {
-    const info = await resolveShortcut(exePath);
+    const info = await resolveShortcut(exe);
     if (info && info.target && fs.existsSync(info.target) &&
         path.extname(info.target).toLowerCase() === '.exe') {
       const dir = info.dir && fs.existsSync(info.dir) ? info.dir : path.dirname(info.target);
-      const child = spawn(info.target, parseArgs(info.args || '').concat(args), {
-        cwd: dir,
-        detached: true,
-        stdio: 'ignore',
-        windowsHide: true,
-      });
-      child.unref();
-      trackChild(id, game, child);
-      saveStore();
-      broadcast();
-      return { ok: true, viaShortcut: true };
+      return spawnTracked(id, game, info.target, parseArgs(info.args || '').concat(args), dir, { via: 'shortcut' });
     }
     // Could not resolve the shortcut - let Windows open it as-is.
-    shell.openPath(exePath);
+    shell.openPath(exe);
     saveStore();
     broadcast();
     return { ok: true, tracked: false };
   }
 
-  if (process.platform === 'win32' && (ext === '.exe' || ext === '.bat' || ext === '.cmd' || asAdmin)) {
-    let child;
-    try {
-      if (asAdmin) {
-        // Elevated start (UAC prompt). The hidden powershell wrapper waits for
-        // the game to exit, so playtime tracking still works.
-        child = spawn(
-          'powershell.exe',
-          ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', buildPowerShellLaunchCommand(exePath, args, cwd, { elevated: true })],
-          { cwd, detached: true, stdio: 'ignore', windowsHide: true }
-        );
-      } else if (ext === '.bat' || ext === '.cmd') {
-        // Batch launchers: run through PowerShell so quoting of spaces works.
-        child = spawn(
-          'powershell.exe',
-          ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', buildPowerShellLaunchCommand(exePath, args, cwd, { hidden: true })],
-          { cwd, detached: true, stdio: 'ignore', windowsHide: true }
-        );
-      } else {
-        // Direct launch. stdio:'ignore' avoids the stdout pipe buffer that can
-        // freeze some games; detached:true lets the game survive if the hub closes.
-        child = spawn(exePath, args, { cwd, detached: true, stdio: 'ignore', windowsHide: true });
-      }
-      child.unref();
-    } catch (err) {
-      return { ok: false, error: friendlyLaunchError(err) };
+  // --- A bare electron.exe (usually picked from a project's node_modules) is
+  // meaningless on its own - it would just open Electron's demo app. Attach
+  // the npm project folder it belongs to (e.g. void-launcher).
+  if (process.platform === 'win32' && ext === '.exe' && !asAdmin && !args.length &&
+      path.basename(exe).toLowerCase() === 'electron.exe') {
+    let projectRoot = null;
+    if (fs.existsSync(cwd) && fs.statSync(cwd).isDirectory() && isLaunchableProject(readPackageJson(cwd))) {
+      projectRoot = cwd;
+    } else {
+      projectRoot = findElectronProjectRoot(exe);
     }
+    if (projectRoot) {
+      game.workingDir = projectRoot;
+      return spawnTracked(id, game, exe, [projectRoot].concat(args), projectRoot, {
+        via: 'electron-project',
+        failHint: ELECTRON_FAIL_HINT,
+      });
+    }
+    // No project found around it: fall through and spawn it as-is.
+  }
 
-    trackChild(id, game, child);
-    saveStore();
-    broadcast();
-    return { ok: true, admin: asAdmin };
+  if (process.platform === 'win32' && (ext === '.exe' || ext === '.bat' || ext === '.cmd' || asAdmin)) {
+    if (asAdmin) {
+      // Elevated start (UAC prompt). The hidden powershell wrapper waits for
+      // the game to exit, so playtime tracking still works.
+      return spawnTracked(
+        id,
+        game,
+        'powershell.exe',
+        ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', buildPowerShellLaunchCommand(exe, args, cwd, { elevated: true })],
+        cwd,
+        { admin: true }
+      );
+    }
+    if (ext === '.bat' || ext === '.cmd') {
+      // Batch launchers: run through PowerShell so quoting of spaces works.
+      return spawnTracked(
+        id,
+        game,
+        'powershell.exe',
+        ['-NoProfile', '-WindowStyle', 'Hidden', '-Command', buildPowerShellLaunchCommand(exe, args, cwd, { hidden: true })],
+        cwd,
+        {}
+      );
+    }
+    // Direct .exe launch.
+    return spawnTracked(id, game, exe, args, cwd, {});
   }
 
   // Anything else (or non-Windows): let the OS open it, no playtime tracking.
-  shell.openPath(exePath);
+  shell.openPath(exe);
   saveStore();
   broadcast();
   return { ok: true, tracked: false };
@@ -258,13 +346,44 @@ ipcMain.handle('get-games', () => publicGames());
 
 ipcMain.handle('save-game', (_event, data) => {
   const name = String((data && data.name) || '').trim();
-  const exePath = stripQuotes(String((data && data.exePath) || ''));
-  if (!name || !exePath) {
+  const rawPath = stripQuotes(String((data && data.exePath) || ''));
+  if (!name || !rawPath) {
     return { ok: false, error: 'Name and executable path are required.' };
   }
 
+  let exePath = rawPath;
+  let workingDir = stripQuotes(String((data && data.workingDir) || ''));
   let warning = '';
-  if (!fs.existsSync(exePath)) {
+  let note = '';
+
+  // The path may be a FOLDER (a game folder or an npm/Electron project such
+  // as void-launcher). Resolve it to something launchable right away.
+  let stat = null;
+  try {
+    stat = fs.statSync(exePath);
+  } catch (err) {
+    stat = null;
+  }
+  if (stat && stat.isDirectory()) {
+    const resolved = resolveFolderTarget(exePath);
+    if (!resolved) {
+      return {
+        ok: false,
+        error: 'That folder has no .exe file and no npm/Electron project inside it.',
+      };
+    }
+    if (resolved.kind === 'exe') {
+      exePath = resolved.exePath; // remember the real .exe inside the folder
+      note = 'Saved as ' + path.basename(resolved.exePath) + ' (found inside the folder).';
+    } else {
+      // Keep the folder; launch runs the project recipe each time.
+      if (!workingDir) workingDir = resolved.projectRoot;
+      note =
+        resolved.kind === 'electron-project'
+          ? 'Added as an Electron project - it will be started with its bundled Electron.'
+          : 'Added as an npm project - it will be started with "npm start".';
+    }
+  } else if (!stat) {
     warning = 'This path does not exist on this machine (saved anyway).';
   }
 
@@ -272,7 +391,7 @@ ipcMain.handle('save-game', (_event, data) => {
     name,
     exePath,
     args: String((data && data.args) || '').trim(),
-    workingDir: stripQuotes(String((data && data.workingDir) || '')),
+    workingDir,
     cover: String((data && data.cover) || '').trim(),
     category: String((data && data.category) || '').trim(),
     description: String((data && data.description) || '').trim(),
@@ -290,7 +409,7 @@ ipcMain.handle('save-game', (_event, data) => {
     }
     saveStore();
     broadcast();
-    return { ok: true, game: publicGame(game), warning };
+    return { ok: true, game: publicGame(game), warning, note };
   }
 
   const game = {
@@ -304,7 +423,7 @@ ipcMain.handle('save-game', (_event, data) => {
   store.games.push(game);
   saveStore();
   broadcast();
-  return { ok: true, game: publicGame(game), warning };
+  return { ok: true, game: publicGame(game), warning, note };
 });
 
 ipcMain.handle('delete-game', (_event, id) => {
@@ -333,6 +452,14 @@ ipcMain.handle('pick-exe', async () => {
       { name: 'Game executable', extensions: ['exe', 'lnk', 'bat', 'cmd'] },
       { name: 'All files', extensions: ['*'] },
     ],
+  });
+  return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
+});
+
+ipcMain.handle('pick-folder', async () => {
+  const res = await dialog.showOpenDialog(mainWindow, {
+    title: 'Select a game folder or npm/Electron project',
+    properties: ['openDirectory'],
   });
   return res.canceled || !res.filePaths.length ? null : res.filePaths[0];
 });
@@ -372,9 +499,66 @@ ipcMain.handle('scan-folder', async () => {
 ipcMain.handle('batch-add', (_event, paths) => {
   if (!Array.isArray(paths)) return { ok: false, error: 'Invalid input.' };
   let added = 0;
+  let skipped = 0;
   for (const p of paths) {
     if (typeof p !== 'string' || !p.trim()) continue;
     const exePath = stripQuotes(p);
+
+    // A directory from the scan (npm/Electron project or plain game folder):
+    // work out what to store so Play works on the first click.
+    let dir = null;
+    try {
+      if (fs.statSync(exePath).isDirectory()) dir = exePath;
+    } catch (err) {
+      dir = null;
+    }
+    if (dir) {
+      const resolved = resolveFolderTarget(dir);
+      if (!resolved) {
+        skipped++;
+        continue;
+      }
+      if (resolved.kind === 'exe') {
+        store.games.push({
+          id: crypto.randomUUID(),
+          name: uniqueName(path.basename(resolved.exePath).replace(/\.[^.]+$/, '') || 'Game'),
+          exePath: resolved.exePath,
+          args: '',
+          workingDir: '',
+          cover: '',
+          category: '',
+          description: '',
+          favorite: false,
+          playCount: 0,
+          totalSeconds: 0,
+          lastPlayed: null,
+          addedAt: new Date().toISOString(),
+        });
+        added++;
+      } else {
+        // Keep the project folder itself as the entry.
+        const pkg = readPackageJson(resolved.projectRoot) || {};
+        const nm = String(pkg.productName || pkg.name || '').trim() || path.basename(resolved.projectRoot) || 'Project';
+        store.games.push({
+          id: crypto.randomUUID(),
+          name: uniqueName(nm),
+          exePath: resolved.projectRoot,
+          args: '',
+          workingDir: resolved.projectRoot,
+          cover: '',
+          category: '',
+          description: '',
+          favorite: false,
+          playCount: 0,
+          totalSeconds: 0,
+          lastPlayed: null,
+          addedAt: new Date().toISOString(),
+        });
+        added++;
+      }
+      continue;
+    }
+
     const base = path.basename(exePath).replace(/\.[^.]+$/, '') || 'Game';
     store.games.push({
       id: crypto.randomUUID(),
@@ -395,7 +579,7 @@ ipcMain.handle('batch-add', (_event, paths) => {
   }
   saveStore();
   broadcast();
-  return { ok: true, added };
+  return { ok: true, added, skipped };
 });
 
 ipcMain.handle('show-in-explorer', (_event, id) => {
