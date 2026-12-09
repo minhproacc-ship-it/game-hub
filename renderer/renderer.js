@@ -5,7 +5,27 @@
  * In Electron, window.hub is exposed by preload.js.
  * In a normal browser (demo mode) the mock below kicks in so the
  * UI can be previewed with sample data.
+ *
+ * IMPORTANT: everything below lives inside an IIFE on purpose.
+ * preload.js exposes `window.hub` via contextBridge, which creates
+ * a non-configurable global property. A top-level `const hub = ...`
+ * in this file would collide with it and throw
+ * "Identifier 'hub' has already been declared", which would kill the
+ * whole script and leave every button dead. Function scope is safe.
  * ============================================================ */
+
+(function () {
+
+// Never fail silently: surface unexpected errors as a toast so
+// problems are visible instead of "buttons do nothing".
+window.addEventListener('error', (ev) => {
+  try { toast('UI error: ' + (ev.message || 'unknown'), 'error'); } catch (err) { /* ignore */ }
+});
+window.addEventListener('unhandledrejection', (ev) => {
+  const reason = ev && ev.reason;
+  const msg = reason && reason.message ? reason.message : String(reason || 'unknown');
+  try { toast('Unexpected error: ' + msg, 'error'); } catch (err) { /* ignore */ }
+});
 
 function createMockHub() {
   const now = Date.now();
@@ -705,8 +725,11 @@ hub.onLaunchError((info) => {
     state.games = (await hub.getGames()) || [];
   } catch (err) {
     state.games = [];
+    toast('Could not load the game list: ' + err.message, 'error');
   }
   render();
   refreshRunning();
   setInterval(refreshRunning, 2500);
+})();
+
 })();

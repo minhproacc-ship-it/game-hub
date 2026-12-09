@@ -31,6 +31,23 @@ npm start
 > Nếu đã tải file ZIP: giải nén, mở terminal tại thư mục vừa giải nén rồi chạy `npm install` và `npm start`.
 > Lần đầu `npm install` sẽ tải Electron (khoảng 100 MB) nên có thể mất vài phút.
 
+## Build file .exe cài đặt
+
+Muốn dùng Game Hub như một phần mềm Windows bình thường (không cần Node.js), chạy:
+
+```bash
+npm install
+npm run dist
+```
+
+- Kết quả: **`dist/GameHub-Setup-1.0.0.exe`** — bộ cài chuẩn (chọn được thư mục cài, có shortcut Desktop + Start Menu).
+- Muốn bản portable (một file `.exe` chạy ngay, không cần cài): `npm run dist:portable` → `dist/GameHub-Portable-1.0.0.exe`.
+- Lần build đầu sẽ tải thêm bộ Electron cho Windows (~100 MB) nên có thể mất vài phút, những lần sau nhanh hơn nhiều.
+- Icon app (logo neon GH) được **tự tạo** trước khi build bởi `scripts/make-icon.js` (muốn tạo tay: `npm run icon`), chỉ dùng Node thuần — không cần cài thêm gì.
+- App không được ký số điện tử nên lần chạy đầu Windows SmartScreen có thể hiện cảnh báo — nhấn **More info → Run anyway**.
+
+Kiểm tra nhanh logic bằng `npm test` (tách tham số launch, lọc file cài đặt/gỡ cài đặt, quét thư mục).
+
 ## Hướng dẫn nhanh
 
 1. Chạy `npm start` — cửa sổ Game Hub mở ra.
@@ -41,7 +58,7 @@ npm start
 3. Di chuột lên thẻ game, nhấn nút Play màu neon để chơi.
 4. Game nhiều? Nhấn **Scan Folder**, chọn thư mục gốc chứa các game, tích chọn file `.exe` muốn thêm rồi nhấn **Add Selected**.
 
-Dữ liệu (danh sách game, ảnh bìa) được lưu tại `%APPDATA%\game-hub\` (file `games.json` + thư mục `covers`), không ảnh hưởng gì đến các file game gốc của bạn. Muốn sao lưu hub: copy 2 mục này là đủ.
+Dữ liệu (danh sách game, ảnh bìa) được lưu tại `%APPDATA%\Game Hub\` (file `games.json` + thư mục `covers`), không ảnh hưởng gì đến các file game gốc của bạn. Muốn sao lưu hub: copy 2 mục này là đủ.
 
 ## Cấu trúc dự án
 
@@ -54,12 +71,16 @@ game-hub/
     index.html         # Bố cục UI
     styles.css         # Chủ đề neon cyberpunk
     renderer.js        # Logic UI: thẻ game, tìm kiếm, form, menu, toast
-  package.json
+  scripts/
+    make-icon.js       # Tạo icon app (build/icon.png) - pure Node, không cần thư viện
+    test-utils.js      # Unit test cho lib/utils.js (npm test)
+  package.json         # Cấu hình app + electron-builder (npm run dist)
 ```
 
 ## Ghi chú kỹ thuật
 
 - **Bảo mật**: UI chạy trong renderer riêng biệt, không có quyền truy cập Node.js trực tiếp; mọi hành động (chạy game, chọn file, lưu dữ liệu) đi qua IPC thông qua `preload.js` với `contextIsolation` bật.
+- **`renderer.js` được bọc trong IIFE một cách có chủ đích**: `preload.js` expose `window.hub` bằng `contextBridge` (thuộc tính global non-configurable). Nếu khai báo `const hub = ...` ở top-level thì sẽ vướng lỗi *"Identifier 'hub' has already been declared"* — lỗi SyntaxError này giết cả file script, mọi nút bấm đều "chết". Phạm vi hàm tránh được xung đột này.
 - **Thời gian chơi** được tính bằng cách theo dõi tiến trình game được khởi động từ hub. Một số game có launcher tự thoát ngay sau khi mở game chính thì thời gian có thể lệch — đây là giới hạn kỹ thuật bình thường.
 - **Xem UI không cần Electron**: mở `renderer/index.html` bằng trình duyệt, app sẽ chạy ở chế độ demo với dữ liệu mẫu (không chạy được game thật).
 - Không có file `.exe` nào được đưa vào repo này — Game Hub chỉ lưu **đường dẫn** đến game trên máy bạn.

@@ -5,7 +5,12 @@
   "description": "Neon game hub - add your game .exe files, launch and manage them from one place",
   "main": "main.js",
   "scripts": {
-    "start": "electron ."
+    "start": "electron .",
+    "test": "node scripts/test-utils.js",
+    "icon": "node scripts/make-icon.js",
+    "dist": "node scripts/make-icon.js && electron-builder",
+    "dist:win": "node scripts/make-icon.js && electron-builder --win nsis",
+    "dist:portable": "node scripts/make-icon.js && electron-builder --win portable"
   },
   "keywords": [
     "game-launcher",
@@ -16,6 +21,43 @@
   "author": "minhproacc-ship-it",
   "license": "MIT",
   "devDependencies": {
-    "electron": "^33.2.0"
+    "electron": "^33.2.0",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "com.minhproacc.gamehub",
+    "productName": "Game Hub",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "main.js",
+      "preload.js",
+      "lib/**/*",
+      "renderer/**/*"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Game Hub",
+      "artifactName": "GameHub-Setup-${version}.${ext}"
+    },
+    "portable": {
+      "artifactName": "GameHub-Portable-${version}.${ext}"
+    }
   }
 }
