@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: file: http: https:" />
+  <title>Game Hub</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar">
+      <div class="logo">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 6H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM11 13H8v3H6v-3H3v-2h3V8h2v3h3zm4.5 2a1.5 1.5 0 1 1 1.5-1.5 1.5 1.5 0 0 1-1.5 1.5zm4-3a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 19.5 12z"/></svg>
+        <span>GAME<b>HUB</b></span>
+      </div>
+      <nav id="nav">
+        <button class="nav-item active" data-filter="all">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z"/></svg>
+          All Games <span class="count" id="countAll">0</span>
+        </button>
+        <button class="nav-item" data-filter="favorites">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M12 17.27 18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z"/></svg>
+          Favorites <span class="count" id="countFav">0</span>
+        </button>
+        <div class="nav-label">Categories</div>
+        <div id="categories"></div>
+      </nav>
+      <div id="sidebarStats"></div>
+    </aside>
+
+    <main id="main">
+      <header id="topbar">
+        <div class="search-wrap">
+          <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19zm-6 0A4.5 4.5 0 1 1 14 9.5 4.5 4.5 0 0 1 9.5 14z"/></svg>
+          <input id="search" type="text" placeholder="Search games..." autocomplete="off" spellcheck="false" />
+        </div>
+        <div class="top-actions">
+          <button id="scanBtn" class="btn ghost">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8z"/></svg>
+            Scan Folder
+          </button>
+          <button id="addBtn" class="btn primary">
+            <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M19 13h-6v6h-2v-6H5v-2h6V5h2v6h6z"/></svg>
+            Add Game
+          </button>
+        </div>
+      </header>
+
+      <section id="grid" aria-live="polite"></section>
+
+      <div id="emptyState" class="hidden">
+        <svg viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path d="M21 6H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zM11 13H8v3H6v-3H3v-2h3V8h2v3h3zm4.5 2a1.5 1.5 0 1 1 1.5-1.5 1.5 1.5 0 0 1-1.5 1.5zm4-3a1.5 1.5 0 1 1 1.5-1.5A1.5 1.5 0 0 1 19.5 12z"/></svg>
+        <h2>Your hub is empty</h2>
+        <p id="emptyHint">Add the games you love and launch them from one place.</p>
+        <div class="empty-actions" id="emptyActions">
+          <button class="btn primary" id="emptyAddBtn">+ Add Game</button>
+          <button class="btn ghost" id="emptyScanBtn">Scan a Folder</button>
+        </div>
+      </div>
+    </main>
+  </div>
+
+  <!-- Add / Edit game -->
+  <div id="gameModal" class="overlay hidden">
+    <div class="modal">
+      <h2 id="gameModalTitle">Add Game</h2>
+      <form id="gameForm" autocomplete="off" novalidate>
+        <div class="form-grid">
+          <div>
+            <div id="coverPreview" class="cover-preview"><span>No cover</span></div>
+            <div class="cover-buttons">
+              <button type="button" class="btn ghost sm" id="coverBrowseBtn">Browse image...</button>
+              <input id="coverUrl" type="text" placeholder="or paste image URL" spellcheck="false" />
+            </div>
+          </div>
+          <div class="fields">
+            <label>Name
+              <input id="fName" maxlength="60" placeholder="My Game" />
+            </label>
+            <label>Executable path
+              <span class="inline">
+                <input id="fExe" placeholder="C:\Games\MyGame\MyGame.exe" spellcheck="false" />
+                <button type="button" class="btn ghost sm" id="exeBrowseBtn">Browse...</button>
+              </span>
+            </label>
+            <div class="row2">
+              <label>Launch arguments <em>(optional)</em>
+                <input id="fArgs" placeholder="-fullscreen -nolauncher" spellcheck="false" />
+              </label>
+              <label>Category
+                <input id="fCat" list="catList" placeholder="e.g. Action" />
+              </label>
+            </div>
+            <label>Working directory <em>(optional)</em>
+              <input id="fWorkdir" placeholder="Defaults to the game folder" spellcheck="false" />
+            </label>
+            <label>Description <em>(optional)</em>
+              <textarea id="fDesc" rows="2" maxlength="280" placeholder="Notes about this game..."></textarea>
+            </label>
+            <label class="check">
+              <input type="checkbox" id="fFav" />
+              Favorite - pin to the top
+            </label>
+          </div>
+        </div>
+        <datalist id="catList">
+          <option>Action</option><option>Adventure</option><option>RPG</option>
+          <option>Racing</option><option>Strategy</option><option>Simulation</option>
+          <option>Sports</option><option>Horror</option><option>Indie</option>
+          <option>Online</option><option>Offline</option>
+        </datalist>
+        <div id="formError" class="form-error hidden"></div>
+        <div id="editStats" class="edit-stats hidden"></div>
+        <div class="modal-actions">
+          <button type="button" class="btn ghost" id="gameCancelBtn">Cancel</button>
+          <button type="submit" class="btn primary">Save Game</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Scan results -->
+  <div id="scanModal" class="overlay hidden">
+    <div class="modal wide">
+      <h2>Found in <span id="scanDir" class="accent"></span></h2>
+      <p class="dim small">Pick the executables to import. Obvious installers, uninstallers and tools are pre-unchecked.</p>
+      <div id="scanList" class="scan-list"></div>
+      <div class="modal-actions">
+        <span id="scanCount" class="dim small"></span>
+        <div class="action-gap">
+          <button class="btn ghost" id="scanCancelBtn">Cancel</button>
+          <button class="btn primary" id="scanAddBtn">Add Selected</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Confirm remove -->
+  <div id="confirmModal" class="overlay hidden">
+    <div class="modal small">
+      <h2>Remove game</h2>
+      <p id="confirmText"></p>
+      <p class="dim small">The game files stay on your disk - only the hub entry is removed.</p>
+      <div class="modal-actions">
+        <button class="btn ghost" id="confirmCancelBtn">Cancel</button>
+        <button class="btn danger" id="confirmOkBtn">Remove</button>
+      </div>
+    </div>
+  </div>
+
+  <div id="toasts"></div>
+  <script src="renderer.js"></script>
+</body>
+</html>
