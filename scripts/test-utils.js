@@ -7,7 +7,15 @@ const assert = require('assert');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { parseArgs, isLikelyGameExe, walkDirForExe } = require('../lib/utils');
+const {
+  parseArgs,
+  isLikelyGameExe,
+  walkDirForExe,
+  stripQuotes,
+  psQuote,
+  buildPowerShellLaunchCommand,
+  buildShortcutInfoCommand,
+} = require('../lib/utils');
 
 // ---- parseArgs ----
 assert.deepStrictEqual(parseArgs(''), [], 'parseArgs: empty string');
@@ -78,4 +86,58 @@ assert.strictEqual(un.recommended, false, 'Uninstall.exe not recommended');
 console.log('walkDirForExe OK');
 
 fs.rmSync(root, { recursive: true, force: true });
+
+// ---- stripQuotes ----
+assert.strictEqual(stripQuotes('"C:\\Games\\My Game\\a.exe"'), 'C:\\Games\\My Game\\a.exe', 'stripQuotes: double quotes');
+assert.strictEqual(stripQuotes("'D:/Games/a.exe'"), 'D:/Games/a.exe', 'stripQuotes: single quotes');
+assert.strictEqual(stripQuotes('  C:\\Games\\a.exe  '), 'C:\\Games\\a.exe', 'stripQuotes: trims spaces');
+assert.strictEqual(stripQuotes('C:\\Games\\a.exe'), 'C:\\Games\\a.exe', 'stripQuotes: plain path untouched');
+assert.strictEqual(stripQuotes('"C:\\a.exe'), '"C:\\a.exe', 'stripQuotes: unbalanced quote untouched');
+assert.strictEqual(stripQuotes('""'), '', 'stripQuotes: just quotes');
+assert.strictEqual(stripQuotes(null), '', 'stripQuotes: null');
+console.log('stripQuotes OK');
+
+// ---- psQuote ----
+assert.strictEqual(psQuote("C:\\Game's\\a.exe"), "C:\\Game''s\\a.exe", 'psQuote: doubles single quotes');
+assert.strictEqual(psQuote('plain'), 'plain', 'psQuote: plain untouched');
+console.log('psQuote OK');
+
+// ---- buildPowerShellLaunchCommand ----
+{
+  const cmd = buildPowerShellLaunchCommand(
+    'C:\\Games\\My Game\\A.exe',
+    ['-windowed', 'save folder', 'has "quotes"'],
+    'C:\\Games\\My Game',
+    { elevated: true }
+  );
+  assert.ok(cmd.indexOf("'C:\\Games\\My Game''s'") === -1, 'admin cmd: sanity');
+  assert.ok(cmd.includes("-FilePath 'C:\\Games\\My Game\\A.exe'"), 'admin cmd: quotes exe path');
+  assert.ok(cmd.includes('-Verb RunAs'), 'admin cmd: elevation verb');
+  assert.ok(cmd.includes("-WorkingDirectory 'C:\\Games\\My Game'"), 'admin cmd: working dir');
+  // args wrapped in double quotes for Start-Process, embedded quotes stripped
+  assert.ok(cmd.includes("-ArgumentList '\"-windowed\"','\"save folder\"','\"has quotes\"'"), 'admin cmd: arg list');
+  assert.ok(cmd.includes('$p.WaitForExit();exit $p.ExitCode'), 'admin cmd: waits and forwards exit code');
+  assert.ok(cmd.startsWith("$ErrorActionPreference='Stop';try{"), 'admin cmd: error handling');
+
+  const hidden = buildPowerShellLaunchCommand('D:\\Games\\run.bat', [], 'D:\\Games', { hidden: true });
+  assert.ok(hidden.includes('-WindowStyle Hidden'), 'bat cmd: hidden window');
+  assert.ok(!hidden.includes('-Verb RunAs'), 'bat cmd: no elevation');
+  assert.ok(!hidden.includes('-ArgumentList'), 'bat cmd: no empty arg list');
+
+  const noDir = buildPowerShellLaunchCommand('C:\\a.exe', ['-x'], '');
+  assert.ok(!noDir.includes('-WorkingDirectory'), 'cmd: no working dir when empty');
+}
+console.log('buildPowerShellLaunchCommand OK');
+
+// ---- buildShortcutInfoCommand ----
+{
+  const cmd = buildShortcutInfoCommand('C:\\Users\\Me\\Desktop\\Game.lnk');
+  assert.ok(cmd.includes("CreateShortcut('C:\\Users\\Me\\Desktop\\Game.lnk')"), 'lnk cmd: path quoted');
+  assert.ok(cmd.includes('$s.TargetPath'), 'lnk cmd: reads target');
+  assert.ok(cmd.includes('ConvertTo-Json -Compress'), 'lnk cmd: json output');
+  const tricky = buildShortcutInfoCommand("C:\\Game's\\G.lnk");
+  assert.ok(tricky.includes("CreateShortcut('C:\\Game''s\\G.lnk')"), 'lnk cmd: escapes single quote');
+}
+console.log('buildShortcutInfoCommand OK');
+
 console.log('=== ALL UTILS TESTS PASSED ===');
