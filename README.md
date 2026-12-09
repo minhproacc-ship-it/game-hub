@@ -12,7 +12,7 @@ Game Hub là app desktop dùng Electron: mở lên là một cửa sổ riêng k
 - **Ảnh bìa + thông tin**: gắn ảnh bìa (chọn file ảnh hoặc dán URL), đổi tên hiển thị, thêm mô tả, danh mục.
 - **Yêu thích**: đánh dấu sao, game yêu thích tự động ghim lên đầu danh sách.
 - **Tìm kiếm & danh mục**: ô tìm kiếm theo tên + bộ lọc danh mục ở thanh bên.
-- **Menu tùy chỉnh trên mỗi thẻ game**: Play / Edit / Show in Explorer / Remove (chỉ xóa khỏi hub, không xóa file game).
+- **Menu tùy chỉnh trên mỗi thẻ game**: Play / Run as administrator / Edit / Show in Explorer / Remove (chỉ xóa khỏi hub, không xóa file game).
 
 ## Yêu cầu
 
@@ -60,6 +60,18 @@ Kiểm tra nhanh logic bằng `npm test` (tách tham số launch, lọc file cà
 
 Dữ liệu (danh sách game, ảnh bìa) được lưu tại `%APPDATA%\Game Hub\` (file `games.json` + thư mục `covers`), không ảnh hưởng gì đến các file game gốc của bạn. Muốn sao lưu hub: copy 2 mục này là đủ.
 
+## Game không khởi động được?
+
+Thử theo thứ tự sau:
+
+1. **Đọc thông báo lỗi vàng ở góc màn hình** — hub hiển thị lý do cụ thể (đường dẫn sai, thiếu quyền admin, game thoát ngay với mã lỗi...).
+2. **Kiểm tra đường dẫn**: mở **Edit** trên thẻ game, chắc chắn file `.exe` vẫn tồn tại (game bị di chuyển/gỡ sẽ không chạy được). Dán path kèm dấu ngoặc kép (`"D:\..."`) cũng không sao — hub tự bỏ dấu ngoặc.
+3. **Chạy với quyền admin**: nhiều game yêu cầu quyền Administrator. Mở menu ⋮ trên thẻ game → **Run as administrator** rồi xác nhận hộp thoại UAC của Windows. Game bắt buộc admin mà chạy thường sẽ báo lỗi `EACCES` / mã 740.
+4. **Shortcut `.lnk`**: thêm game bằng file shortcut cũng chạy được — hub tự lần theo shortcut tới `.exe` thật (kèm tham số và thư mục làm việc của shortcut) để tính giờ chơi. File `.bat` / `.cmd` cũng hỗ trợ.
+5. **Vẫn không được?** Game có thể thiếu DirectX / VC++ Redistributable, bị antivirus chặn, hoặc Windows SmartScreen khoá file tải về — game mở rồi tắt ngay (thông báo "exited immediately") thường rơi vào nhóm này.
+
+Lưu ý: game chạy **độc lập** với hub — thoát hub, game vẫn chạy bình thường; game đặt trong thư mục của chính nó (đúng cách các launcher game hoạt động), có thể đổi thư mục này trong **Edit** nếu game cần.
+
 ## Cấu trúc dự án
 
 ```
@@ -82,6 +94,7 @@ game-hub/
 - **Bảo mật**: UI chạy trong renderer riêng biệt, không có quyền truy cập Node.js trực tiếp; mọi hành động (chạy game, chọn file, lưu dữ liệu) đi qua IPC thông qua `preload.js` với `contextIsolation` bật.
 - **`renderer.js` được bọc trong IIFE một cách có chủ đích**: `preload.js` expose `window.hub` bằng `contextBridge` (thuộc tính global non-configurable). Nếu khai báo `const hub = ...` ở top-level thì sẽ vướng lỗi *"Identifier 'hub' has already been declared"* — lỗi SyntaxError này giết cả file script, mọi nút bấm đều "chết". Phạm vi hàm tránh được xung đột này.
 - **Thời gian chơi** được tính bằng cách theo dõi tiến trình game được khởi động từ hub. Một số game có launcher tự thoát ngay sau khi mở game chính thì thời gian có thể lệch — đây là giới hạn kỹ thuật bình thường.
+- **Cách khởi động game**: dùng `child_process.spawn` với `detached: true` + `stdio: 'ignore'` — game chạy độc lập với hub và không bị nghẽn ống stdout; thư mục làm việc mặc định là thư mục chứa file game. Chạy admin dùng PowerShell `Start-Process -Verb RunAs` (hub vẫn theo dõi được thời gian chơi qua tiến trình wrapper). Các hàm dựng lệnh PowerShell nằm ở `lib/utils.js` và có unit test.
 - **Xem UI không cần Electron**: mở `renderer/index.html` bằng trình duyệt, app sẽ chạy ở chế độ demo với dữ liệu mẫu (không chạy được game thật).
 - Không có file `.exe` nào được đưa vào repo này — Game Hub chỉ lưu **đường dẫn** đến game trên máy bạn.
 
