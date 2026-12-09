@@ -6,7 +6,7 @@ Game Hub là app desktop dùng Electron: mở lên là một cửa sổ riêng k
 
 ## Tính năng
 
-- **Thêm game 3 cách**: chọn file `.exe` qua hộp thoại Browse, dán trực tiếp đường dẫn, hoặc **Scan Folder** để quét cả thư mục game (VD `D:\Games`) và thêm hàng loạt — những file cài đặt/gỡ cài đặt tự động bị bỏ tích.
+- **Thêm game 4 cách**: chọn file `.exe` qua hộp thoại Browse, **chọn thẳng thư mục game/project qua nút Folder...** (hub tự dò `.exe` bên trong hoặc nhận diện project npm/Electron), dán trực tiếp đường dẫn, hoặc **Scan Folder** để quét cả thư mục game (VD `D:\Games`) và thêm hàng loạt — những file cài đặt/gỡ cài đặt và tool runtime (electron.exe, node.exe...) tự động bị bỏ tích.
 - **Khởi động game trong 1 click**: nhấn nút Play trên thẻ game, game mở lên trực tiếp; nhấn đúp vào thẻ cũng chạy được.
 - **Thống kê chơi**: số lần chơi, lần cuối chơi, tổng thời gian chơi — nhãn **Running** nhấp nháy khi game đang chạy từ hub.
 - **Ảnh bìa + thông tin**: gắn ảnh bìa (chọn file ảnh hoặc dán URL), đổi tên hiển thị, thêm mô tả, danh mục.
@@ -40,25 +40,38 @@ npm install
 npm run dist
 ```
 
-- Kết quả: **`dist/GameHub-Setup-1.0.0.exe`** — bộ cài chuẩn (chọn được thư mục cài, có shortcut Desktop + Start Menu).
-- Muốn bản portable (một file `.exe` chạy ngay, không cần cài): `npm run dist:portable` → `dist/GameHub-Portable-1.0.0.exe`.
+- Kết quả: **`dist/GameHub-Setup-1.1.0.exe`** — bộ cài chuẩn (chọn được thư mục cài, có shortcut Desktop + Start Menu).
+- Muốn bản portable (một file `.exe` chạy ngay, không cần cài): `npm run dist:portable` → `dist/GameHub-Portable-1.1.0.exe`.
 - Lần build đầu sẽ tải thêm bộ Electron cho Windows (~100 MB) nên có thể mất vài phút, những lần sau nhanh hơn nhiều.
 - Icon app (logo neon GH) được **tự tạo** trước khi build bởi `scripts/make-icon.js` (muốn tạo tay: `npm run icon`), chỉ dùng Node thuần — không cần cài thêm gì.
 - App không được ký số điện tử nên lần chạy đầu Windows SmartScreen có thể hiện cảnh báo — nhấn **More info → Run anyway**.
 
-Kiểm tra nhanh logic bằng `npm test` (tách tham số launch, lọc file cài đặt/gỡ cài đặt, quét thư mục).
+Kiểm tra nhanh logic bằng `npm test` (tách tham số launch, lọc file cài đặt/gỡ cài đặt, quét thư mục, nhận diện project npm/Electron).
 
 ## Hướng dẫn nhanh
 
 1. Chạy `npm start` — cửa sổ Game Hub mở ra.
 2. Nhấn **Add Game**:
    - **Browse...** để chọn file `.exe` của game (tên game tự động điền theo tên file),
+   - **Folder...** để chọn thẳng **thư mục game hoặc project** (VD thư mục `void-launcher` đã clone + `npm install`) — hub tự biết chạy gì,
    - hoặc dán đường dẫn vào ô **Executable path** (VD `D:\Games\MyGame\MyGame.exe`),
    - thêm ảnh bìa, danh mục (Action, RPG, Racing...), mô tả nếu muốn — nhấn **Save Game**.
 3. Di chuột lên thẻ game, nhấn nút Play màu neon để chơi.
-4. Game nhiều? Nhấn **Scan Folder**, chọn thư mục gốc chứa các game, tích chọn file `.exe` muốn thêm rồi nhấn **Add Selected**.
+4. Game nhiều? Nhấn **Scan Folder**, chọn thư mục gốc chứa các game, tích chọn file `.exe` muốn thêm rồi nhấn **Add Selected**. Project npm/Electron cũng hiện trong danh sách quét với thẻ **NPM** màu xanh cyan — tích như game thường.
 
 Dữ liệu (danh sách game, ảnh bìa) được lưu tại `%APPDATA%\Game Hub\` (file `games.json` + thư mục `covers`), không ảnh hưởng gì đến các file game gốc của bạn. Muốn sao lưu hub: copy 2 mục này là đủ.
+
+## Chạy project Electron / npm (ví dụ void-launcher)
+
+Game Hub không chỉ chạy `.exe` dựng sẵn — thêm thẳng **thư mục project** cũng được (giống cách chạy từ source một repo như void-launcher):
+
+- **Cách dễ nhất**: **Add Game → Folder...** → chọn thư mục project (VD `D:\Dev\void-launcher` đã chạy `npm install`) → **Save Game**. Hub đọc `package.json` của project và tự chọn cách chạy:
+  - project có Electron cục bộ (`node_modules\electron`) → chạy bằng chính Electron đó kèm thư mục project làm tham số — **đúng cách `npm start` chạy app**, thời gian chơi vẫn được tính.
+  - project không có Electron nhưng có script `start` → chạy `npm start` trong thư mục đó.
+- **Đã lỡ chọn `electron.exe` trong `node_modules`?** Không sao — hub tự dò ngược lên thư mục project phía trên và gắn tham số đúng (trước đây sẽ chỉ mở demo app của Electron). Cập nhật code về bản mới nhất là hết.
+- **Quét thư mục**: Scan Folder không còn lục tung `node_modules` (trước đây quét repo dev ra cả trăm file vô dụng) — giờ chỉ liệt kê project npm với thẻ **NPM** và các `.exe` thật sự.
+- **Project thuần game** (không phải npm): chỉ cần trong thư mục có đúng một `.exe`, hoặc có `.exe` trùng tên thư mục (`CoolGame\CoolGame.exe`) — hub tự dùng file đó, lần sau cũng nhớ luôn.
+- Lưu ý: project cần đã `npm install`; nếu chạy qua `npm start` thì máy phải có Node.js trong PATH.
 
 ## Game không khởi động được?
 
@@ -68,7 +81,8 @@ Thử theo thứ tự sau:
 2. **Kiểm tra đường dẫn**: mở **Edit** trên thẻ game, chắc chắn file `.exe` vẫn tồn tại (game bị di chuyển/gỡ sẽ không chạy được). Dán path kèm dấu ngoặc kép (`"D:\..."`) cũng không sao — hub tự bỏ dấu ngoặc.
 3. **Chạy với quyền admin**: nhiều game yêu cầu quyền Administrator. Mở menu ⋮ trên thẻ game → **Run as administrator** rồi xác nhận hộp thoại UAC của Windows. Game bắt buộc admin mà chạy thường sẽ báo lỗi `EACCES` / mã 740.
 4. **Shortcut `.lnk`**: thêm game bằng file shortcut cũng chạy được — hub tự lần theo shortcut tới `.exe` thật (kèm tham số và thư mục làm việc của shortcut) để tính giờ chơi. File `.bat` / `.cmd` cũng hỗ trợ.
-5. **Vẫn không được?** Game có thể thiếu DirectX / VC++ Redistributable, bị antivirus chặn, hoặc Windows SmartScreen khoá file tải về — game mở rồi tắt ngay (thông báo "exited immediately") thường rơi vào nhóm này.
+5. **Project Electron/npm** (như void-launcher): chắc chắn đã chạy `npm install` trong thư mục project và Node.js có trong PATH (cần cho `npm start`). Hub sẽ báo rõ "its Electron runtime could not start..." nếu thiếu. Nếu trước đây bạn đã thêm bằng `electron.exe` trong `node_modules` — pull bản mới rồi bấm Play lại, hub giờ tự gắn thư mục project.
+6. **Vẫn không được?** Game có thể thiếu DirectX / VC++ Redistributable, bị antivirus chặn, hoặc Windows SmartScreen khoá file tải về — game mở rồi tắt ngay (thông báo "exited immediately") thường rơi vào nhóm này.
 
 Lưu ý: game chạy **độc lập** với hub — thoát hub, game vẫn chạy bình thường; game đặt trong thư mục của chính nó (đúng cách các launcher game hoạt động), có thể đổi thư mục này trong **Edit** nếu game cần.
 
@@ -76,9 +90,9 @@ Lưu ý: game chạy **độc lập** với hub — thoát hub, game vẫn chạ
 
 ```
 game-hub/
-  main.js              # Tiến trình chính: cửa sổ, chạy game, lưu dữ liệu, quét thư mục
+  main.js              # Tiến trình chính: cửa sổ, chạy game (.exe / .lnk / .bat / project npm-Electron), lưu dữ liệu, quét thư mục
   preload.js           # Cầu nối an toàn giữa UI và main process (IPC + contextIsolation)
-  lib/utils.js         # Hàm dùng chung: tách tham số, quét .exe (pure Node, dễ test)
+  lib/utils.js         # Hàm dùng chung: tách tham số, quét .exe, nhận diện project npm/Electron (pure Node, dễ test)
   renderer/
     index.html         # Bố cục UI
     styles.css         # Chủ đề neon cyberpunk

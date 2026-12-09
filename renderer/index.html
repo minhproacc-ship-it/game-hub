@@ -77,10 +77,11 @@
             <label>Name
               <input id="fName" maxlength="60" placeholder="My Game" />
             </label>
-            <label>Executable path
+            <label>Executable path <em>(.exe file or a game / project folder)</em>
               <span class="inline">
                 <input id="fExe" placeholder="C:\Games\MyGame\MyGame.exe" spellcheck="false" />
                 <button type="button" class="btn ghost sm" id="exeBrowseBtn">Browse...</button>
+                <button type="button" class="btn ghost sm" id="exeFolderBtn">Folder...</button>
               </span>
             </label>
             <div class="row2">
@@ -123,7 +124,7 @@
   <div id="scanModal" class="overlay hidden">
     <div class="modal wide">
       <h2>Found in <span id="scanDir" class="accent"></span></h2>
-      <p class="dim small">Pick the executables to import. Obvious installers, uninstallers and tools are pre-unchecked.</p>
+      <p class="dim small">Pick what to import. Folders marked NPM are Electron / npm projects (e.g. void-launcher) and are launched with their own runtime or "npm start". Obvious installers and tools are pre-unchecked.</p>
       <div id="scanList" class="scan-list"></div>
       <div class="modal-actions">
         <span id="scanCount" class="dim small"></span>

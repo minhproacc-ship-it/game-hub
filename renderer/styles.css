@@ -595,6 +595,13 @@ button { font-family: inherit; }
   flex: none;
 }
 
+/* npm / Electron project folders found by the scanner */
+.exe-ico.npm {
+  color: var(--cyan);
+  border-color: rgba(34, 211, 238, 0.45);
+  box-shadow: 0 0 8px rgba(34, 211, 238, 0.18);
+}
+
 .scan-text { display: flex; flex-direction: column; min-width: 0; }
 .fname { font-size: 13px; font-weight: 600; }
 .fpath { font-size: 11px; color: var(--faint); word-break: break-all; }
