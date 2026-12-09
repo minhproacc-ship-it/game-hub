@@ -12,6 +12,7 @@ contextBridge.exposeInMainWorld('hub', {
   saveGame: (game) => ipcRenderer.invoke('save-game', game),
   deleteGame: (id) => ipcRenderer.invoke('delete-game', id),
   launchGame: (id) => ipcRenderer.invoke('launch-game', id),
+  launchGameAdmin: (id) => ipcRenderer.invoke('launch-game-admin', id),
   getRunningIds: () => ipcRenderer.invoke('get-running'),
   pickExe: () => ipcRenderer.invoke('pick-exe'),
   pickCover: () => ipcRenderer.invoke('pick-cover'),
